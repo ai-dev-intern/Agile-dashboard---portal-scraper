@@ -11,23 +11,33 @@ import {
   Plus, 
   PanelLeftClose,
   PanelLeftOpen,
-  CheckCircle2
+  CheckCircle2,
+  User,
+  Menu
 } from 'lucide-react';
-import { PlaneIssue } from '../data/planeData';
+import { PlaneIssue, PlaneMember, PlaneModule, PlaneCycle } from '../data/planeData';
 
 interface PlaneSidebarProps {
   issues: PlaneIssue[];
+  members: PlaneMember[];
+  modules: PlaneModule[];
+  cycles: PlaneCycle[];
   activeView: 'list' | 'board' | 'modules' | 'cycles' | 'analytics' | 'members' | 'cicd';
   setActiveView: (view: 'list' | 'board' | 'modules' | 'cycles' | 'analytics' | 'members' | 'cicd') => void;
   onOpenNewIssue: () => void;
 }
 
-export default function PlaneSidebar({ issues, activeView, setActiveView, onOpenNewIssue }: PlaneSidebarProps) {
+export default function PlaneSidebar({ issues, members, modules, cycles, activeView, setActiveView, onOpenNewIssue }: PlaneSidebarProps) {
+  const activeCycles = cycles.filter(c => c.status === 'active').length;
   const location = useLocation();
   const isStaging = location.pathname === '/staging';
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-    return localStorage.getItem('plane_sidebar_collapsed') === 'true';
+    const stored = localStorage.getItem('plane_sidebar_collapsed');
+    if (stored !== null) return stored === 'true';
+    // Below the drawer breakpoint the sidebar overlays the content, so it must
+    // start closed rather than covering the board on first load.
+    return typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
   });
 
   const toggleCollapse = () => {
@@ -53,6 +63,24 @@ export default function PlaneSidebar({ issues, activeView, setActiveView, onOpen
   const totalIssues = issues.length;
 
   return (
+    <>
+      {/* On phones the panel slides fully off-canvas, taking its own collapse
+          control with it — this floating button is the way back in. */}
+      {isCollapsed && (
+        <button
+          type="button"
+          className="sidebar-drawer-open"
+          onClick={toggleCollapse}
+          aria-label="Open navigation menu"
+        >
+          <Menu size={18} />
+        </button>
+      )}
+
+      {!isCollapsed && (
+        <div className="sidebar-drawer-backdrop" onClick={toggleCollapse} aria-hidden="true" />
+      )}
+
     <aside className={`plane-sidebar ${isCollapsed ? 'collapsed' : ''}`}>
       {/* Workspace Header */}
       <div className="workspace-header">
@@ -70,9 +98,12 @@ export default function PlaneSidebar({ issues, activeView, setActiveView, onOpen
 
         <div className="workspace-header-right">
           <button 
-            className="sidebar-toggle-btn" 
-            onClick={toggleCollapse} 
+            className="sidebar-toggle-btn"
+            type="button"
+            onClick={toggleCollapse}
             title={isCollapsed ? 'Expand sidebar ([)' : 'Collapse sidebar ([)'}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!isCollapsed}
           >
             {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
@@ -123,7 +154,7 @@ export default function PlaneSidebar({ issues, activeView, setActiveView, onOpen
             <Repeat size={16} />
             <span className="sidebar-link-text">Cycles (Sprints)</span>
           </div>
-          <span className="sidebar-count-badge" style={{ color: 'var(--plane-accent-amber)' }}>1 Active</span>
+          <span className="sidebar-count-badge" style={{ color: 'var(--plane-accent-amber)' }}>{activeCycles} Active</span>
         </button>
 
         <button 
@@ -136,9 +167,9 @@ export default function PlaneSidebar({ issues, activeView, setActiveView, onOpen
         >
           <div className="sidebar-link-left">
             <Box size={16} />
-            <span className="sidebar-link-text">Modules (8 Layers)</span>
+            <span className="sidebar-link-text">Modules ({modules.length} Layers)</span>
           </div>
-          <span className="sidebar-count-badge">8</span>
+          <span className="sidebar-count-badge">{modules.length}</span>
         </button>
 
         <button 
@@ -169,7 +200,9 @@ export default function PlaneSidebar({ issues, activeView, setActiveView, onOpen
             <GitBranch size={16} />
             <span className="sidebar-link-text">CI/CD Workflows</span>
           </div>
-          <span className="sidebar-count-badge" style={{ color: 'var(--plane-accent-emerald)', background: 'rgba(16, 185, 129, 0.15)' }}>Passing</span>
+          {/* Not wired to GitHub Actions yet — labelled as sample rather than
+              showing a green "Passing" pill that reflects no real workflow. */}
+          <span className="sidebar-count-badge" title="Sample data — not connected to GitHub Actions">Sample</span>
         </button>
 
         <Link 
@@ -198,25 +231,32 @@ export default function PlaneSidebar({ issues, activeView, setActiveView, onOpen
             <Users size={16} />
             <span className="sidebar-link-text">Team & Allocation</span>
           </div>
-          <span className="sidebar-count-badge">6</span>
+          <span className="sidebar-count-badge">{members.length}</span>
         </button>
       </nav>
 
       {/* Footer User Profile */}
       <div className="sidebar-footer">
-        <div 
+        {/* Neutral placeholder: there is no auth layer yet, so no real identity
+            to show. Replace with the signed-in user once auth lands. */}
+        <button
+          type="button"
           className="user-profile-summary"
           onClick={toggleCollapse}
-          title={isCollapsed ? 'Click to expand sidebar' : 'Bibin (Lead Architect)'}
+          title={isCollapsed ? 'Click to expand sidebar' : 'No user signed in — authentication not configured'}
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           style={{ cursor: 'pointer' }}
         >
-          <div className="user-avatar" style={{ background: '#3f7bf6' }}>B</div>
-          <div className="user-details">
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--plane-text-primary)' }}>Bibin (Lead)</div>
-            <div style={{ fontSize: '10.5px', color: 'var(--plane-text-muted)' }}>Lead Architect</div>
+          <div className="user-avatar" style={{ background: 'var(--plane-bg-hover)' }} aria-hidden="true">
+            <User size={13} />
           </div>
-        </div>
+          <div className="user-details">
+            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--plane-text-primary)' }}>Not signed in</div>
+            <div style={{ fontSize: '10.5px', color: 'var(--plane-text-muted)' }}>Auth not configured</div>
+          </div>
+        </button>
       </div>
     </aside>
+    </>
   );
 }

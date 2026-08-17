@@ -1,4 +1,5 @@
 import { prisma } from './db.js';
+import { assignIssuesToTeam, seedTeam } from './team.js';
 
 async function seed() {
   console.log('🌱 Seeding fresh architecture plan into backend database...');
@@ -62,7 +63,12 @@ async function seed() {
     await prisma.issue.create({ data: issue });
   }
 
+  // Staff the board — an unassigned board makes the Team view look broken.
+  const memberCount = await seedTeam();
+  const assigned = await assignIssuesToTeam();
+
   console.log(`✅ Database seeded with ${initialIssues.length} active TODO engineering tasks!`);
+  console.log(`👥 Created ${memberCount} team members and assigned ${assigned} issues.`);
 }
 
 seed()

@@ -21,7 +21,7 @@ import confetti from 'canvas-confetti';
 import { SAMPLE_STAGED_QUESTIONS, StagedQuestion } from '../data/sampleStagedQuestions';
 import PlaneSidebar from '../components/PlaneSidebar';
 import PlaneHeader from '../components/PlaneHeader';
-import { SEED_ARCHITECTURE_ISSUES } from '../data/planeData';
+import { SEED_ARCHITECTURE_ISSUES, DEFAULT_MODULES, DEFAULT_CYCLES } from '../data/planeData';
 
 const CATEGORY_OPTIONS = [
   'DSA/Graphs/Breadth First Search (BFS)',
@@ -148,8 +148,11 @@ export default function StagingCurationPage() {
 
   return (
     <div className="plane-app">
-      <PlaneSidebar 
+      <PlaneSidebar
         issues={SEED_ARCHITECTURE_ISSUES}
+        members={[]}
+        modules={DEFAULT_MODULES}
+        cycles={DEFAULT_CYCLES}
         activeView="list"
         setActiveView={() => { window.location.href = '/'; }}
         onOpenNewIssue={() => { window.location.href = '/'; }}

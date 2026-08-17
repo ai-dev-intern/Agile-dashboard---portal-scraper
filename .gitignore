@@ -50,3 +50,10 @@ server/prisma/*.db-journal
 # Documentation media
 docs_and _storage/*.ogg
 docs_and _storage/*.mp3
+
+# Database backups (dev.db.backup-<timestamp> is not matched by *.db)
+*.db.backup-*
+server/prisma/*.db.backup-*
+
+# Claude Code local tooling
+.claude/

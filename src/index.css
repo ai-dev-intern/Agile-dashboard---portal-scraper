@@ -842,3 +842,254 @@ body {
   background: var(--plane-bg-surface-hover);
   border-color: var(--plane-border-strong);
 }
+
+/* ==========================================================================
+   SYNC BANNER, TOASTS & MOCK NOTICE
+   ========================================================================== */
+.sync-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--plane-border-subtle);
+  flex-shrink: 0;
+}
+
+.sync-banner-loading {
+  background: var(--plane-bg-sidebar);
+  color: var(--plane-text-muted);
+}
+
+.sync-banner-offline {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--plane-accent-amber);
+}
+
+.sync-banner-detail {
+  color: var(--plane-text-muted);
+}
+
+.sync-banner-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: var(--plane-radius-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sync-banner-retry:hover { background: rgba(245, 158, 11, 0.15); }
+
+.sync-spin { animation: sync-spin 1s linear infinite; }
+
+@keyframes sync-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-spin { animation: none; }
+}
+
+.cicd-mock-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--plane-accent-amber);
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: var(--plane-radius-sm);
+}
+
+.toast-stack {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 36px));
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: var(--plane-bg-elevated);
+  border: 1px solid var(--plane-border-subtle);
+  border-radius: var(--plane-radius-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.toast-error { border-left: 3px solid var(--plane-accent-rose); color: var(--plane-text-primary); }
+.toast-error svg { color: var(--plane-accent-rose); flex-shrink: 0; }
+.toast-success { border-left: 3px solid var(--plane-accent-emerald); color: var(--plane-text-primary); }
+.toast-success svg { color: var(--plane-accent-emerald); flex-shrink: 0; }
+
+.toast-text { flex: 1; word-break: break-word; }
+
+.toast-close {
+  background: transparent;
+  border: none;
+  color: var(--plane-text-muted);
+  cursor: pointer;
+  padding: 1px;
+  flex-shrink: 0;
+}
+
+.toast-close:hover { color: var(--plane-text-primary); }
+
+/* ==========================================================================
+   RESPONSIVE
+   The layout was fixed-width at every size: a 240px sidebar plus a kanban grid
+   with 280px minimum columns forced the body to scroll sideways on anything
+   narrower than a laptop.
+   ========================================================================== */
+
+/* Tablet / small laptop: give the board back its horizontal room. */
+@media (max-width: 1024px) {
+  .plane-sidebar {
+    width: 58px;
+    min-width: 58px;
+  }
+
+  .plane-sidebar .sidebar-link-text,
+  .plane-sidebar .workspace-details,
+  .plane-sidebar .user-details,
+  .plane-sidebar .sidebar-section-title,
+  .plane-sidebar .sidebar-count-badge,
+  .plane-sidebar .new-issue-text,
+  .plane-sidebar .shortcut-hint {
+    display: none;
+  }
+
+  .plane-sidebar .sidebar-link,
+  .plane-sidebar .workspace-header,
+  .plane-sidebar .user-profile-summary {
+    justify-content: center;
+  }
+}
+
+/* Phone: sidebar becomes an off-canvas drawer, opened by the existing toggle. */
+@media (max-width: 767px) {
+  .plane-app {
+    position: relative;
+  }
+
+  .plane-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 120;
+    transform: translateX(-100%);
+    transition: transform 0.18s ease;
+    box-shadow: 2px 0 16px rgba(0, 0, 0, 0.4);
+  }
+
+  /* The collapse control already toggles this class; on phones it reads as
+     "drawer open" rather than "icons only". */
+  .plane-sidebar:not(.collapsed) {
+    width: 232px;
+    min-width: 232px;
+    transform: translateX(0);
+  }
+
+  .plane-sidebar:not(.collapsed) .sidebar-link-text,
+  .plane-sidebar:not(.collapsed) .workspace-details,
+  .plane-sidebar:not(.collapsed) .user-details,
+  .plane-sidebar:not(.collapsed) .sidebar-section-title,
+  .plane-sidebar:not(.collapsed) .sidebar-count-badge {
+    display: block;
+  }
+
+  .plane-sidebar:not(.collapsed) .sidebar-link {
+    justify-content: flex-start;
+  }
+
+  .plane-main {
+    width: 100%;
+  }
+
+  /* Wide content scrolls inside its own container, never the page body. */
+  .plane-toolbar {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+
+  .plane-kanban {
+    grid-template-columns: repeat(4, minmax(240px, 1fr));
+  }
+
+  .plane-content-body {
+    overflow-x: auto;
+  }
+
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+  }
+
+  .sync-banner {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plane-sidebar { transition: none; }
+}
+
+/* Drawer opener + backdrop: only meaningful at the phone breakpoint. */
+.sidebar-drawer-open,
+.sidebar-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .sidebar-drawer-open {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 9px;
+    left: 10px;
+    z-index: 130;
+    width: 32px;
+    height: 32px;
+    color: var(--plane-text-primary);
+    background: var(--plane-bg-elevated);
+    border: 1px solid var(--plane-border-subtle);
+    border-radius: var(--plane-radius-sm);
+    cursor: pointer;
+  }
+
+  .sidebar-drawer-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 110;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  /* Clear the floating opener so it does not sit on top of the title. */
+  .plane-header {
+    padding-left: 50px;
+  }
+}

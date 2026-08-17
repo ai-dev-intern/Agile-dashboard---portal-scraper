@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { 
   X, 
   CheckCircle2, 
@@ -48,6 +49,7 @@ export default function PlaneIssueModal({
 }: PlaneIssueModalProps) {
   if (!issue) return null;
 
+  const modalRef = useModalA11y<HTMLDivElement>(onClose);
   const [newCriteriaText, setNewCriteriaText] = useState('');
   const module = modules.find(m => m.id === issue.moduleId);
   const assignee = members.find(m => m.id === issue.assigneeId);
@@ -61,7 +63,7 @@ export default function PlaneIssueModal({
 
   return (
     <div className="plane-modal-overlay" onClick={onClose}>
-      <div className="plane-modal" onClick={e => e.stopPropagation()}>
+      <div ref={modalRef} className="plane-modal" role="dialog" aria-modal="true" tabIndex={-1} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="plane-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -70,7 +72,9 @@ export default function PlaneIssueModal({
             </span>
             <span className="module-badge">{module?.layer || 'General Layer'}</span>
           </div>
-          <button 
+          <button
+            type="button"
+            aria-label="Close dialog"
             onClick={onClose}
             style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}
           >

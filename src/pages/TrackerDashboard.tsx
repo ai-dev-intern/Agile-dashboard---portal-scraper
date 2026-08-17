@@ -1,14 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  DEFAULT_MODULES, 
-  DEFAULT_CYCLES, 
-  SEED_ARCHITECTURE_ISSUES, 
-  PlaneIssue, 
-  PlaneMember, 
-  PlaneModule, 
-  PlaneCycle, 
-  IssueState, 
-  IssuePriority 
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  DEFAULT_CYCLES,
+  PlaneIssue,
+  PlaneMember,
+  PlaneModule,
+  PlaneCycle,
+  IssueState,
+  IssuePriority
 } from '../data/planeData';
 import PlaneSidebar from '../components/PlaneSidebar';
 import PlaneHeader from '../components/PlaneHeader';
@@ -25,70 +23,14 @@ import PlaneNewIssueModal from '../components/PlaneNewIssueModal';
 import AddMemberModal from '../components/AddMemberModal';
 import AddModuleModal from '../components/AddModuleModal';
 import AddCycleModal from '../components/AddCycleModal';
-import { api } from '../services/api';
-
-const STORAGE_ISSUES_KEY = 'plane_real_issues_v4';
-const STORAGE_MEMBERS_KEY = 'plane_real_members_v4';
-const STORAGE_MODULES_KEY = 'plane_real_modules_v4';
-const STORAGE_CYCLES_KEY = 'plane_real_cycles_v4';
+import SyncBanner from '../components/SyncBanner';
+import ToastStack, { type ToastMessage } from '../components/Toast';
+import { api, describeFailure, type ApiResult } from '../services/api';
+import { useBoardData, type BoardData } from '../hooks/useBoardData';
 
 export default function TrackerDashboard() {
-  // Real Project Issues
-  const [issues, setIssues] = useState<PlaneIssue[]>(() => {
-    const saved = localStorage.getItem(STORAGE_ISSUES_KEY);
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    return SEED_ARCHITECTURE_ISSUES;
-  });
-
-  // Real Team Members (Initially 0 or user-configured)
-  const [members, setMembers] = useState<PlaneMember[]>(() => {
-    const saved = localStorage.getItem(STORAGE_MEMBERS_KEY);
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    return [];
-  });
-
-  // Load from Backend API on mount if available
-  useEffect(() => {
-    async function syncBackend() {
-      try {
-        const [serverIssues, serverMembers, serverModules, serverCycles] = await Promise.all([
-          api.getIssues(),
-          api.getMembers(),
-          api.getModules(),
-          api.getCycles()
-        ]);
-        if (serverIssues && serverIssues.length > 0) setIssues(serverIssues);
-        if (serverMembers && serverMembers.length > 0) setMembers(serverMembers);
-        if (serverModules && serverModules.length > 0) setModules(serverModules);
-        if (serverCycles && serverCycles.length > 0) setCycles(serverCycles);
-      } catch (e) {
-        console.warn('Backend offline, using local storage.');
-      }
-    }
-    syncBackend();
-  }, []);
-
-  // Real Modules
-  const [modules, setModules] = useState<PlaneModule[]>(() => {
-    const saved = localStorage.getItem(STORAGE_MODULES_KEY);
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    return DEFAULT_MODULES;
-  });
-
-  // Real Cycles
-  const [cycles, setCycles] = useState<PlaneCycle[]>(() => {
-    const saved = localStorage.getItem(STORAGE_CYCLES_KEY);
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    return DEFAULT_CYCLES;
-  });
+  const { data, setData, status, lastSyncedAt, syncError, sync, applyOptimistic } = useBoardData();
+  const { issues, members, modules, cycles } = data;
 
   const [activeView, setActiveView] = useState<'list' | 'board' | 'modules' | 'cycles' | 'analytics' | 'members' | 'cicd'>('list');
   const [searchQuery, setSearchQuery] = useState('');
@@ -103,175 +45,262 @@ export default function TrackerDashboard() {
   const [isAddModuleOpen, setIsAddModuleOpen] = useState(false);
   const [isAddCycleOpen, setIsAddCycleOpen] = useState(false);
 
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const isAnyModalOpen =
+    selectedIssue !== null || isNewIssueOpen || isAddMemberOpen || isAddModuleOpen || isAddCycleOpen;
+
+  const pushToast = useCallback((kind: ToastMessage['kind'], text: string) => {
+    setToasts(prev => [...prev, { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, kind, text }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
+  /**
+   * Runs an optimistic update, awaits the write, and rolls the UI back if the
+   * server rejects it. Previously these calls were fire-and-forget, so a failed
+   * write still rendered as saved and vanished on the next refresh.
+   */
+  const commit = useCallback(async <T,>(
+    optimistic: (current: BoardData) => BoardData,
+    write: () => Promise<ApiResult<T>>,
+    failureLabel: string
+  ): Promise<T | null> => {
+    const rollback = applyOptimistic(optimistic);
+    const result = await write();
+
+    if (!result.ok) {
+      rollback();
+      pushToast('error', `${failureLabel}: ${describeFailure(result)}`);
+      return null;
+    }
+    return result.data;
+  }, [applyOptimistic, pushToast]);
+
   // Keyboard shortcut 'C' for new issue
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.key === 'c' || e.key === 'C') && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) {
-        e.preventDefault();
-        setIsNewIssueOpen(true);
-      }
+      if (e.key !== 'c' && e.key !== 'C') return;
+      if (isAnyModalOpen) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (target.isContentEditable) return;
+
+      e.preventDefault();
+      setIsNewIssueOpen(true);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // Save state to localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_ISSUES_KEY, JSON.stringify(issues));
-  }, [issues]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_MEMBERS_KEY, JSON.stringify(members));
-  }, [members]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_MODULES_KEY, JSON.stringify(modules));
-  }, [modules]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_CYCLES_KEY, JSON.stringify(cycles));
-  }, [cycles]);
+  }, [isAnyModalOpen]);
 
   // Filtered issues
   const filteredIssues = issues.filter(issue => {
-    const matchesSearch = issue.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          issue.key.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          issue.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const query = searchQuery.toLowerCase();
+    const matchesSearch = issue.title.toLowerCase().includes(query) ||
+                          issue.key.toLowerCase().includes(query) ||
+                          issue.description.toLowerCase().includes(query);
     const matchesAssignee = selectedAssignee === 'ALL' || issue.assigneeId === selectedAssignee;
     const matchesPriority = selectedPriority === 'ALL' || issue.priority === selectedPriority;
     const matchesModule = selectedModule === 'ALL' || issue.moduleId === selectedModule;
     return matchesSearch && matchesAssignee && matchesPriority && matchesModule;
   });
 
-  // Issue Handlers
-  const handleUpdateState = (issueId: string, newState: IssueState) => {
-    setIssues(prev => prev.map(i => i.id === issueId ? { ...i, state: newState, updatedAt: new Date().toISOString().split('T')[0] } : i));
-    if (selectedIssue && selectedIssue.id === issueId) {
-      setSelectedIssue(prev => prev ? { ...prev, state: newState } : null);
-    }
-    api.updateIssue(issueId, { state: newState });
-  };
+  // ------------------------------------------------------------ issue handlers
 
-  const handleUpdatePriority = (issueId: string, newPriority: IssuePriority) => {
-    setIssues(prev => prev.map(i => i.id === issueId ? { ...i, priority: newPriority } : i));
-    if (selectedIssue && selectedIssue.id === issueId) {
-      setSelectedIssue(prev => prev ? { ...prev, priority: newPriority } : null);
-    }
-    api.updateIssue(issueId, { priority: newPriority });
-  };
+  const patchIssueLocally = (issueId: string, patch: Partial<PlaneIssue>) =>
+    (current: BoardData): BoardData => ({
+      ...current,
+      issues: current.issues.map(i => i.id === issueId ? { ...i, ...patch } : i)
+    });
 
-  const handleUpdateAssignee = (issueId: string, newAssigneeId: string) => {
-    setIssues(prev => prev.map(i => i.id === issueId ? { ...i, assigneeId: newAssigneeId } : i));
-    if (selectedIssue && selectedIssue.id === issueId) {
-      setSelectedIssue(prev => prev ? { ...prev, assigneeId: newAssigneeId } : null);
-    }
-    api.updateIssue(issueId, { assigneeId: newAssigneeId });
-  };
+  const handleUpdateState = async (issueId: string, newState: IssueState) => {
+    const today = new Date().toISOString().split('T')[0];
+    setSelectedIssue(prev => prev && prev.id === issueId ? { ...prev, state: newState } : prev);
 
-  const handleToggleCriteria = (issueId: string, criteriaId: string) => {
-    setIssues(prev => prev.map(i => {
-      if (i.id === issueId) {
-        const updatedCriteria = i.acceptanceCriteria.map(c => c.id === criteriaId ? { ...c, completed: !c.completed } : c);
-        api.updateIssue(issueId, { acceptanceCriteria: updatedCriteria });
-        return {
-          ...i,
-          acceptanceCriteria: updatedCriteria
-        };
-      }
-      return i;
-    }));
+    const saved = await commit(
+      patchIssueLocally(issueId, { state: newState, updatedAt: today }),
+      () => api.updateIssue(issueId, { state: newState }),
+      'Could not update status'
+    );
 
-    if (selectedIssue && selectedIssue.id === issueId) {
-      setSelectedIssue(prev => prev ? {
-        ...prev,
-        acceptanceCriteria: prev.acceptanceCriteria.map(c => c.id === criteriaId ? { ...c, completed: !c.completed } : c)
-      } : null);
+    if (!saved) {
+      const original = issues.find(i => i.id === issueId);
+      setSelectedIssue(prev => prev && prev.id === issueId && original ? { ...prev, state: original.state } : prev);
     }
   };
 
-  const handleAddCriteria = (issueId: string, text: string) => {
-    const newCriteria = { id: `c-${Date.now()}`, text, completed: false };
-    setIssues(prev => prev.map(i => {
-      if (i.id === issueId) {
-        const updated = [...i.acceptanceCriteria, newCriteria];
-        api.updateIssue(issueId, { acceptanceCriteria: updated });
-        return { ...i, acceptanceCriteria: updated };
-      }
-      return i;
-    }));
-    if (selectedIssue && selectedIssue.id === issueId) {
-      setSelectedIssue(prev => prev ? { ...prev, acceptanceCriteria: [...prev.acceptanceCriteria, newCriteria] } : null);
+  const handleUpdatePriority = async (issueId: string, newPriority: IssuePriority) => {
+    setSelectedIssue(prev => prev && prev.id === issueId ? { ...prev, priority: newPriority } : prev);
+
+    const saved = await commit(
+      patchIssueLocally(issueId, { priority: newPriority }),
+      () => api.updateIssue(issueId, { priority: newPriority }),
+      'Could not update priority'
+    );
+
+    if (!saved) {
+      const original = issues.find(i => i.id === issueId);
+      setSelectedIssue(prev => prev && prev.id === issueId && original ? { ...prev, priority: original.priority } : prev);
     }
   };
 
-  const handleAddIssue = (newIssueData: Omit<PlaneIssue, 'id' | 'sequenceId' | 'key' | 'createdAt' | 'updatedAt'>) => {
-    const nextSeq = issues.length + 1;
-    const newIssue: PlaneIssue = {
-      ...newIssueData,
-      id: `iss-${Date.now()}`,
-      sequenceId: nextSeq,
-      key: `PRTL-${nextSeq}`,
-      createdAt: new Date().toISOString().split('T')[0],
-      updatedAt: new Date().toISOString().split('T')[0]
-    };
-    setIssues(prev => [newIssue, ...prev]);
-    api.createIssue(newIssue);
+  const handleUpdateAssignee = async (issueId: string, newAssigneeId: string) => {
+    setSelectedIssue(prev => prev && prev.id === issueId ? { ...prev, assigneeId: newAssigneeId } : prev);
+
+    const saved = await commit(
+      patchIssueLocally(issueId, { assigneeId: newAssigneeId }),
+      () => api.updateIssue(issueId, { assigneeId: newAssigneeId }),
+      'Could not update assignee'
+    );
+
+    if (!saved) {
+      const original = issues.find(i => i.id === issueId);
+      setSelectedIssue(prev => prev && prev.id === issueId && original ? { ...prev, assigneeId: original.assigneeId } : prev);
+    }
   };
 
-  const handleDeleteIssue = (issueId: string) => {
-    setIssues(prev => prev.filter(i => i.id !== issueId));
+  const handleToggleCriteria = async (issueId: string, criteriaId: string) => {
+    const issue = issues.find(i => i.id === issueId);
+    if (!issue) return;
+
+    const updated = issue.acceptanceCriteria.map(c =>
+      c.id === criteriaId ? { ...c, completed: !c.completed } : c
+    );
+    setSelectedIssue(prev => prev && prev.id === issueId ? { ...prev, acceptanceCriteria: updated } : prev);
+
+    const saved = await commit(
+      patchIssueLocally(issueId, { acceptanceCriteria: updated }),
+      () => api.updateIssue(issueId, { acceptanceCriteria: updated }),
+      'Could not update checklist'
+    );
+
+    if (!saved) {
+      setSelectedIssue(prev => prev && prev.id === issueId
+        ? { ...prev, acceptanceCriteria: issue.acceptanceCriteria }
+        : prev);
+    }
+  };
+
+  const handleAddCriteria = async (issueId: string, text: string) => {
+    const issue = issues.find(i => i.id === issueId);
+    if (!issue) return;
+
+    const updated = [...issue.acceptanceCriteria, { id: `c-${Date.now()}`, text, completed: false }];
+    setSelectedIssue(prev => prev && prev.id === issueId ? { ...prev, acceptanceCriteria: updated } : prev);
+
+    const saved = await commit(
+      patchIssueLocally(issueId, { acceptanceCriteria: updated }),
+      () => api.updateIssue(issueId, { acceptanceCriteria: updated }),
+      'Could not add checklist item'
+    );
+
+    if (!saved) {
+      setSelectedIssue(prev => prev && prev.id === issueId
+        ? { ...prev, acceptanceCriteria: issue.acceptanceCriteria }
+        : prev);
+    }
+  };
+
+  /**
+   * The server owns `sequenceId` and `key`. Minting them client-side produced
+   * duplicates as soon as anything had been deleted, so the payload goes up
+   * without them and the returned record is adopted verbatim.
+   */
+  const handleAddIssue = async (
+    newIssueData: Omit<PlaneIssue, 'id' | 'sequenceId' | 'key' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const result = await api.createIssue(newIssueData);
+
+    if (!result.ok) {
+      pushToast('error', `Could not create issue: ${describeFailure(result)}`);
+      return;
+    }
+
+    setData(current => ({ ...current, issues: [result.data, ...current.issues] }));
+    pushToast('success', `Created ${result.data.key}.`);
+  };
+
+  const handleDeleteIssue = async (issueId: string) => {
+    const doomed = issues.find(i => i.id === issueId);
     setSelectedIssue(null);
-    api.deleteIssue(issueId);
+
+    const ok = await commit(
+      current => ({ ...current, issues: current.issues.filter(i => i.id !== issueId) }),
+      () => api.deleteIssue(issueId),
+      'Could not delete issue'
+    );
+
+    if (ok && doomed) pushToast('success', `Deleted ${doomed.key}.`);
   };
 
-  // Member Handlers
-  const handleAddMember = (newMemberData: Omit<PlaneMember, 'id' | 'avatarText' | 'createdAt'>) => {
-    const newMember: PlaneMember = {
-      ...newMemberData,
-      id: `usr-${Date.now()}`,
-      avatarText: newMemberData.name.charAt(0).toUpperCase(),
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-    setMembers(prev => [...prev, newMember]);
-    api.createMember(newMember);
+  // ----------------------------------------------------------- member handlers
+
+  const handleAddMember = async (newMemberData: Omit<PlaneMember, 'id' | 'avatarText' | 'createdAt'>) => {
+    const result = await api.createMember(newMemberData);
+    if (!result.ok) {
+      pushToast('error', `Could not add member: ${describeFailure(result)}`);
+      return;
+    }
+    setData(current => ({ ...current, members: [...current.members, result.data] }));
+    pushToast('success', `Added ${result.data.name}.`);
   };
 
-  const handleDeleteMember = (memberId: string) => {
-    setMembers(prev => prev.filter(m => m.id !== memberId));
-    // Unassign issues assigned to this member
-    setIssues(prev => prev.map(i => i.assigneeId === memberId ? { ...i, assigneeId: '' } : i));
-    api.deleteMember(memberId);
+  const handleDeleteMember = async (memberId: string) => {
+    await commit(
+      current => ({
+        ...current,
+        members: current.members.filter(m => m.id !== memberId),
+        // Mirrors the server's onDelete: SetNull on the assignee relation.
+        issues: current.issues.map(i => i.assigneeId === memberId ? { ...i, assigneeId: '' } : i)
+      }),
+      () => api.deleteMember(memberId),
+      'Could not remove member'
+    );
   };
 
-  // Module Handlers
-  const handleAddModule = (newModuleData: Omit<PlaneModule, 'id' | 'createdAt'>) => {
-    const newModule: PlaneModule = {
-      ...newModuleData,
-      id: `mod-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-    setModules(prev => [...prev, newModule]);
-    api.createModule(newModule);
+  // ----------------------------------------------------------- module handlers
+
+  const handleAddModule = async (newModuleData: Omit<PlaneModule, 'id' | 'createdAt'>) => {
+    const result = await api.createModule(newModuleData);
+    if (!result.ok) {
+      pushToast('error', `Could not create module: ${describeFailure(result)}`);
+      return;
+    }
+    setData(current => ({ ...current, modules: [...current.modules, result.data] }));
+    pushToast('success', `Created module “${result.data.name}”.`);
   };
 
-  const handleDeleteModule = (moduleId: string) => {
-    setModules(prev => prev.filter(m => m.id !== moduleId));
+  /**
+   * The server refuses (409) while issues still reference the module, rather
+   * than silently cascading the delete through to them.
+   */
+  const handleDeleteModule = async (moduleId: string) => {
+    const doomed = modules.find(m => m.id === moduleId);
+
+    const ok = await commit(
+      current => ({ ...current, modules: current.modules.filter(m => m.id !== moduleId) }),
+      () => api.deleteModule(moduleId),
+      'Could not delete module'
+    );
+
+    if (ok && doomed) pushToast('success', `Deleted module “${doomed.name}”.`);
   };
 
-  // Cycle Handlers
-  const handleAddCycle = (newCycleData: Omit<PlaneCycle, 'id' | 'createdAt'>) => {
-    const newCycle: PlaneCycle = {
-      ...newCycleData,
-      id: `cycle-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-    setCycles(prev => [...prev, newCycle]);
-    api.createCycle(newCycle);
-  };
+  // ------------------------------------------------------------ cycle handlers
 
-  // 1-Click Load Blueprint
-  const handleSeedBlueprint = () => {
-    setIssues(SEED_ARCHITECTURE_ISSUES);
+  const handleAddCycle = async (newCycleData: Omit<PlaneCycle, 'id' | 'createdAt'>) => {
+    const result = await api.createCycle(newCycleData);
+    if (!result.ok) {
+      pushToast('error', `Could not create cycle: ${describeFailure(result)}`);
+      return;
+    }
+    setData(current => ({ ...current, cycles: [...current.cycles, result.data] }));
+    pushToast('success', `Created cycle “${result.data.name}”.`);
   };
 
   // Export JSON
@@ -285,8 +314,7 @@ export default function TrackerDashboard() {
       modules,
       cycles
     };
-    const dataStr = JSON.stringify(projectData, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(projectData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -294,6 +322,7 @@ export default function TrackerDashboard() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const getViewTitle = () => {
@@ -311,24 +340,30 @@ export default function TrackerDashboard() {
 
   return (
     <div className="plane-app">
-      {/* Plane Sidebar */}
-      <PlaneSidebar 
+      <PlaneSidebar
         issues={issues}
+        members={members}
+        modules={modules}
+        cycles={cycles}
         activeView={activeView}
         setActiveView={setActiveView}
         onOpenNewIssue={() => setIsNewIssueOpen(true)}
       />
 
-      {/* Main Container */}
       <div className="plane-main">
-        {/* Header */}
-        <PlaneHeader 
+        <PlaneHeader
           currentViewTitle={getViewTitle()}
           onExportJSON={handleExportJSON}
         />
 
-        {/* Toolbar */}
-        <PlaneToolbar 
+        <SyncBanner
+          status={status}
+          lastSyncedAt={lastSyncedAt}
+          syncError={syncError}
+          onRetry={() => void sync()}
+        />
+
+        <PlaneToolbar
           activeView={activeView}
           setActiveView={setActiveView}
           searchQuery={searchQuery}
@@ -344,21 +379,19 @@ export default function TrackerDashboard() {
           modules={modules}
         />
 
-        {/* Views */}
         {activeView === 'list' && (
-          <PlaneListView 
+          <PlaneListView
             issues={filteredIssues}
             modules={modules}
             members={members}
             onIssueClick={issue => setSelectedIssue(issue)}
             onUpdateState={handleUpdateState}
             onOpenNewIssue={() => setIsNewIssueOpen(true)}
-            onSeedBlueprint={issues.length === 0 ? handleSeedBlueprint : undefined}
           />
         )}
 
         {activeView === 'board' && (
-          <PlaneKanbanView 
+          <PlaneKanbanView
             issues={filteredIssues}
             modules={modules}
             members={members}
@@ -368,7 +401,7 @@ export default function TrackerDashboard() {
         )}
 
         {activeView === 'modules' && (
-          <PlaneModulesView 
+          <PlaneModulesView
             modules={modules}
             issues={issues}
             members={members}
@@ -382,7 +415,7 @@ export default function TrackerDashboard() {
         )}
 
         {activeView === 'cycles' && (
-          <PlaneCyclesView 
+          <PlaneCyclesView
             cycles={cycles}
             issues={issues}
             members={members}
@@ -391,7 +424,7 @@ export default function TrackerDashboard() {
         )}
 
         {activeView === 'analytics' && (
-          <PlaneAnalyticsView 
+          <PlaneAnalyticsView
             issues={issues}
             modules={modules}
             members={members}
@@ -400,7 +433,7 @@ export default function TrackerDashboard() {
         )}
 
         {activeView === 'members' && (
-          <PlaneMembersView 
+          <PlaneMembersView
             members={members}
             issues={issues}
             onSelectMemberFilter={(memberId) => {
@@ -412,14 +445,12 @@ export default function TrackerDashboard() {
           />
         )}
 
-        {activeView === 'cicd' && (
-          <PlaneCICDView />
-        )}
+        {activeView === 'cicd' && <PlaneCICDView />}
       </div>
 
       {/* Modals */}
       {selectedIssue && (
-        <PlaneIssueModal 
+        <PlaneIssueModal
           issue={selectedIssue}
           modules={modules}
           members={members}
@@ -434,23 +465,24 @@ export default function TrackerDashboard() {
       )}
 
       {isNewIssueOpen && (
-        <PlaneNewIssueModal 
+        <PlaneNewIssueModal
           modules={modules}
           members={members}
+          cycles={cycles}
           onClose={() => setIsNewIssueOpen(false)}
           onAddIssue={handleAddIssue}
         />
       )}
 
       {isAddMemberOpen && (
-        <AddMemberModal 
+        <AddMemberModal
           onClose={() => setIsAddMemberOpen(false)}
           onAddMember={handleAddMember}
         />
       )}
 
       {isAddModuleOpen && (
-        <AddModuleModal 
+        <AddModuleModal
           members={members}
           onClose={() => setIsAddModuleOpen(false)}
           onAddModule={handleAddModule}
@@ -458,11 +490,13 @@ export default function TrackerDashboard() {
       )}
 
       {isAddCycleOpen && (
-        <AddCycleModal 
+        <AddCycleModal
           onClose={() => setIsAddCycleOpen(false)}
           onAddCycle={handleAddCycle}
         />
       )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

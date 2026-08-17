@@ -5,7 +5,7 @@ import StagingCurationPage from './pages/StagingCurationPage';
 
 export default function App() {
   return (
-    <Router>
+    <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         <Route path="/" element={<TrackerDashboard />} />
         <Route path="/staging" element={<StagingCurationPage />} />

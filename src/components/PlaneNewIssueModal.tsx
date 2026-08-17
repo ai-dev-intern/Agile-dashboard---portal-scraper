@@ -1,18 +1,26 @@
 import React, { useState } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { X, Plus } from 'lucide-react';
-import { PlaneIssue, PlaneModule, PlaneMember, IssueState, IssuePriority } from '../data/planeData';
+import { PlaneIssue, PlaneModule, PlaneMember, PlaneCycle, IssueState, IssuePriority } from '../data/planeData';
 
 interface PlaneNewIssueModalProps {
   modules: PlaneModule[];
   members: PlaneMember[];
+  cycles: PlaneCycle[];
   onClose: () => void;
   onAddIssue: (newIssue: Omit<PlaneIssue, 'id' | 'sequenceId' | 'key' | 'createdAt' | 'updatedAt'>) => void;
 }
 
-export default function PlaneNewIssueModal({ modules, members, onClose, onAddIssue }: PlaneNewIssueModalProps) {
+export default function PlaneNewIssueModal({ modules, members, cycles, onClose, onAddIssue }: PlaneNewIssueModalProps) {
+  const modalRef = useModalA11y<HTMLDivElement>(onClose);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [moduleId, setModuleId] = useState(modules[0]?.id || 'mod-1');
+  const [moduleId, setModuleId] = useState(modules[0]?.id || '');
+  // Cycle was previously hardcoded to 'cycle-1', which breaks as soon as the
+  // cycle set changes — the server rejects the unknown foreign key.
+  const [cycleId, setCycleId] = useState(
+    cycles.find(c => c.status === 'active')?.id || cycles[0]?.id || ''
+  );
   const [state, setState] = useState<IssueState>('todo');
   const [priority, setPriority] = useState<IssuePriority>('medium');
   const [assigneeId, setAssigneeId] = useState(members[0]?.id || '');
@@ -35,7 +43,7 @@ export default function PlaneNewIssueModal({ modules, members, onClose, onAddIss
       state,
       priority,
       moduleId,
-      cycleId: 'cycle-1',
+      cycleId,
       assigneeId,
       storyPoints: Number(storyPoints),
       acceptanceCriteria: criteriaList.length > 0 ? criteriaList : [
@@ -49,12 +57,12 @@ export default function PlaneNewIssueModal({ modules, members, onClose, onAddIss
 
   return (
     <div className="plane-modal-overlay" onClick={onClose}>
-      <div className="plane-modal" onClick={e => e.stopPropagation()}>
+      <div ref={modalRef} className="plane-modal" role="dialog" aria-modal="true" tabIndex={-1} onClick={e => e.stopPropagation()}>
         <div className="plane-modal-header">
           <div style={{ fontWeight: 600, fontSize: '13.5px', color: 'var(--plane-text-primary)' }}>
             Create New Issue
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
+          <button type="button" aria-label="Close dialog" onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
@@ -102,7 +110,7 @@ export default function PlaneNewIssueModal({ modules, members, onClose, onAddIss
 
               <div>
                 <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--plane-text-muted)' }}>ASSIGNEE</label>
-                <select 
+                <select
                   className="plane-select"
                   style={{ width: '100%', marginTop: '3px', padding: '6px' }}
                   value={assigneeId}
@@ -114,6 +122,20 @@ export default function PlaneNewIssueModal({ modules, members, onClose, onAddIss
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--plane-text-muted)' }}>CYCLE / SPRINT</label>
+              <select
+                className="plane-select"
+                style={{ width: '100%', marginTop: '3px', padding: '6px' }}
+                value={cycleId}
+                onChange={e => setCycleId(e.target.value)}
+              >
+                {cycles.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>

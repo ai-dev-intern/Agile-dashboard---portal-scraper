@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { X, UserPlus, Mail, Shield, Briefcase } from 'lucide-react';
 import { PlaneMember } from '../data/planeData';
 
@@ -12,6 +13,7 @@ const AVATAR_COLORS = [
 ];
 
 export default function AddMemberModal({ onClose, onAddMember }: AddMemberModalProps) {
+  const modalRef = useModalA11y<HTMLDivElement>(onClose);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Junior Developer');
@@ -35,7 +37,7 @@ export default function AddMemberModal({ onClose, onAddMember }: AddMemberModalP
 
   return (
     <div className="plane-modal-overlay" onClick={onClose}>
-      <div className="plane-modal" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
+      <div ref={modalRef} className="plane-modal" style={{ maxWidth: '480px' }} role="dialog" aria-modal="true" tabIndex={-1} onClick={e => e.stopPropagation()}>
         <div className="plane-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <UserPlus size={16} color="var(--plane-accent-blue)" />
@@ -43,7 +45,7 @@ export default function AddMemberModal({ onClose, onAddMember }: AddMemberModalP
               Add Team Member
             </span>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
+          <button type="button" aria-label="Close dialog" onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>

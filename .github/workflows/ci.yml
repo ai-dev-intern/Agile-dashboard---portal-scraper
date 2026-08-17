@@ -20,20 +20,47 @@ jobs:
           node-version: 20
           cache: 'npm'
 
-      - name: 📦 Install Dependencies
+      - name: 📦 Install Frontend Dependencies
         run: npm ci
 
-      - name: 🔍 TypeScript Strict Typecheck
+      - name: 📦 Install Backend Dependencies
+        run: npm ci --prefix server
+
+      - name: 🔍 Frontend TypeScript Strict Typecheck
         run: npx tsc --noEmit
 
-      - name: 🏗️ Test Production Build
+      # The backend was previously never checked by CI at all: the root
+      # tsconfig only includes "src", so every file under server/ could break
+      # without turning a single job red.
+      - name: 🗄️ Generate Prisma Client
+        run: npm run db:generate --prefix server
+
+      - name: 🔍 Backend TypeScript Typecheck
+        run: npx tsc --noEmit --project server/tsconfig.json
+
+      - name: 🏗️ Test Production Build (frontend)
         run: npm run build
+
+      - name: 🏗️ Test Production Build (backend)
+        run: npm run build --prefix server
+
+      - name: 🌱 Prepare E2E Database
+        run: |
+          npm run db:push --prefix server
+          npm run db:import --prefix server
+        env:
+          DATABASE_URL: "file:./dev.db"
 
       - name: 🎭 Install Playwright Browsers
         run: npx playwright install --with-deps chromium
 
+      # Playwright starts both the API and the Vite server (see
+      # playwright.config.ts); without the API the suite silently tests the
+      # offline fallback instead of the real app.
       - name: 🧪 Run Automated Playwright E2E Tests
         run: npx playwright test
+        env:
+          DATABASE_URL: "file:./dev.db"
 
       - name: 📊 Upload Playwright Report
         if: always()

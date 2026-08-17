@@ -1,0 +1,718 @@
+Issue Type,Summary,Epic Name,Epic Link,Description,Priority,Story Points,Component,Labels,Labels
+Epic,Ingestion Sources,Ingestion Sources,,"Architecture map reference: ROW 1 / Box 1
+Suggested window: Sprint 1
+Stories: 8  |  Points: 41",Highest,,Ingestion Sources,ing,epic
+Story,Define and version the RawInput schema,,Ingestion Sources,"Single source of truth for everything entering the pipeline: raw_text (string), source (Student | Faculty | Scraper), timestamp (ISO_Date). Add source_url and external_id so scraped items can be traced back.
+
+h3. Acceptance criteria
+* Schema declared once (Pydantic/Zod) and imported by every producer
+* Invalid payloads rejected with a field-level error, never silently coerced
+* Schema version stored on each row so migrations are possible
+
+Map reference: ROW 1 / Box 1",Highest,3,Ingestion Sources,row1-ingestion,ing
+Story,Student/Faculty question submission endpoint,,Ingestion Sources,"Authenticated POST that accepts raw interview question text and writes a RawInput row with source=Student or Faculty.
+
+h3. Acceptance criteria
+* Rejects empty or <20 char submissions
+* Rate limited per user
+* Returns the created ingestion id to the caller
+
+Map reference: ROW 1 / Box 1",High,5,Ingestion Sources,row1-ingestion,ing
+Story,Audio upload and transcription to raw_text,,Ingestion Sources,"Faculty record interview questions verbally. Accept an audio file, transcribe it, and feed the transcript in as raw_text.
+
+h3. Acceptance criteria
+* Supports mp3/m4a/wav up to an agreed size cap
+* Transcription runs async with a job status the UI can poll
+* Original audio retained or purged per the agreed retention policy
+* Transcription confidence stored for later review
+
+Map reference: ROW 1 / Box 1",Medium,8,Ingestion Sources,row1-ingestion,ing
+Story,LeetCode GraphQL scraper client,,Ingestion Sources,"Query the LeetCode GraphQL API for problem title, statement HTML, constraints and difficulty.
+
+h3. Acceptance criteria
+* Handles pagination and returns a normalised RawInput per problem
+* Respects rate limits with exponential backoff
+* Records external_id so the same problem is never re-ingested
+
+Map reference: ROW 1 / Box 1",High,5,Ingestion Sources,row1-ingestion,ing
+Story,Codeforces API scraper client,,Ingestion Sources,"Pull the Codeforces problemset via its public API and normalise into RawInput.
+
+h3. Acceptance criteria
+* Contest id + problem index stored as external_id
+* Tags and rating captured for the taxonomy step downstream
+
+Map reference: ROW 1 / Box 1",High,5,Ingestion Sources,row1-ingestion,ing
+Story,CSES problem set scraper,,Ingestion Sources,"CSES has no API, so this is an HTML scrape. Isolate the selectors so a site change breaks one file, not the pipeline.
+
+h3. Acceptance criteria
+* Selectors live in one config module
+* Fails loudly with a parse error rather than writing empty raw_text
+* Covered by a fixture test against a saved HTML snapshot
+
+Map reference: ROW 1 / Box 1",Medium,5,Ingestion Sources,row1-ingestion,ing
+Story,Nightly scraper cron orchestration,,Ingestion Sources,"Schedule all three scrapers, run them independently, and make one source's failure non-fatal to the others.
+
+h3. Acceptance criteria
+* Runs on a schedule with a documented time window
+* Per-source success/failure recorded in a run log
+* Manual re-run trigger available for a single source
+
+Map reference: ROW 1 / Box 1",High,5,Ingestion Sources,row1-ingestion,ing
+Story,Ingestion queue with retries and dead-letter handling,,Ingestion Sources,"Buffer between ingestion and the curation engine so an LLM outage does not lose submissions.
+
+h3. Acceptance criteria
+* Failed items retried with backoff, then parked in a dead-letter table
+* Dead-letter items are inspectable and replayable from the admin UI
+
+Map reference: ROW 1 / Box 1",Medium,5,Ingestion Sources,row1-ingestion,ing
+Epic,Curation & Deduplication Engine,Curation & Deduplication Engine,,"Architecture map reference: ROW 1 / Box 2
+Suggested window: Sprint 1-2
+Stories: 9  |  Points: 45",Highest,,Curation & Deduplication Engine,cur,epic
+Story,"LLM formalization: title, description, constraints",,Curation & Deduplication Engine,"Turn messy raw_text into a formal problem statement with a clean title, description and explicit math constraints (e.g. 1 <= N <= 10^5).
+
+h3. Acceptance criteria
+* Prompt versioned in the repo, not inline in application code
+* Output validated against a strict schema before persistence
+* Constraints emitted as structured fields, not only prose
+* Token cost per call logged
+
+Map reference: ROW 1 / Box 2",Highest,8,Curation & Deduplication Engine,row1-curation,cur
+Story,Constraint extraction and normalisation,,Curation & Deduplication Engine,"Parse the constraint block into variable/min/max triples so the stress-testcase generator can use real bounds instead of guessing.
+
+h3. Acceptance criteria
+* Handles 10^5 and 100000 notation equivalently
+* Multiple variables supported (N, M, Q, value ranges)
+* Unparseable constraints flag the problem for manual review rather than defaulting
+
+Map reference: ROW 1 / Box 2",High,5,Curation & Deduplication Engine,row1-curation,cur
+Story,384-d embedding service (all-MiniLM),,Curation & Deduplication Engine,"Vectorise the formalized statement with all-MiniLM-L6-v2 into a 384-dimension embedding.
+
+h3. Acceptance criteria
+* Batch endpoint for backfilling the existing corpus
+* Model name and version stored alongside each vector
+* Deterministic: same input yields the same vector
+
+Map reference: ROW 1 / Box 2",Highest,5,Curation & Deduplication Engine,row1-curation,cur
+Story,"Vector store provisioned and backfilled with 5,000 problems",,Curation & Deduplication Engine,"Stand up the vector index (pgvector or equivalent) and backfill the existing ~5,000 problem corpus.
+
+h3. Acceptance criteria
+* All 5,000 existing problems embedded and indexed
+* Top-k cosine query returns in a documented latency budget
+* Re-index procedure written down for when the model changes
+
+Map reference: ROW 1 / Box 2",Highest,8,Curation & Deduplication Engine,row1-curation,cur
+Story,Cosine similarity semantic search,,Curation & Deduplication Engine,"Query the store for the nearest existing problems to a new candidate.
+
+h3. Acceptance criteria
+* Returns top-k with scores
+* Scores exposed to the faculty UI, not just the threshold verdict
+
+Map reference: ROW 1 / Box 2",High,3,Curation & Deduplication Engine,row1-curation,cur
+Story,Similarity >= 0.85 duplicate gate,,Curation & Deduplication Engine,"The decision diamond in the map. Above threshold the pipeline halts; below it the problem proceeds.
+
+h3. Acceptance criteria
+* Threshold read from config, not hardcoded
+* Decision and matched id written to an audit log
+* Borderline band (e.g. 0.80-0.85) routed to human review instead of auto-passing
+
+Map reference: ROW 1 / Box 2",Highest,5,Curation & Deduplication Engine,row1-curation,cur
+Story,Duplicate path: link canonical DB id and halt,,Curation & Deduplication Engine,"On a duplicate, link to the canonical problem, stop the pipeline, and avoid burning sandbox/LLM budget.
+
+h3. Acceptance criteria
+* No downstream jobs enqueued for duplicates
+* Canonical id visible from the submitted item
+* Submitter told their question already exists
+
+Map reference: ROW 1 / Box 2",High,3,Curation & Deduplication Engine,row1-curation,cur
+Story,Unique path: assign UUID and persist ProblemRecord,,Curation & Deduplication Engine,"Mint the stable UUID that every downstream artefact (code, testcases, XML) hangs off.
+
+h3. Acceptance criteria
+* UUID generated once and immutable
+* ProblemRecord persisted before any generation work starts
+
+Map reference: ROW 1 / Box 2",Highest,3,Curation & Deduplication Engine,row1-curation,cur
+Story,Dedup threshold evaluation harness,,Curation & Deduplication Engine,"0.85 is a guess until it is measured. Build a labelled set of known duplicates and near-misses and score the threshold.
+
+h3. Acceptance criteria
+* At least 100 labelled pairs
+* Precision/recall reported per threshold in 0.05 steps
+* Chosen threshold justified in the repo docs
+
+Map reference: ROW 1 / Box 2",Medium,5,Curation & Deduplication Engine,row1-curation,cur
+Epic,Solution & Testcase Generation,Solution & Testcase Generation,,"Architecture map reference: ROW 2 / Box 3
+Suggested window: Sprint 2-3
+Stories: 9  |  Points: 57",Highest,,Solution & Testcase Generation,gen,epic
+Story,Strategy detection (DP / BFS / Greedy / ...),,Solution & Testcase Generation,"Classify the intended optimal pattern and target complexity before generating code, so the generator has a target to hit.
+
+h3. Acceptance criteria
+* Returns a pattern label plus target time and space complexity
+* Low-confidence classifications flagged for faculty review
+* Label reused by the taxonomy classifier in Row 3 rather than recomputed
+
+Map reference: ROW 2 / Box 3",High,8,Solution & Testcase Generation,row2-generation,gen
+Story,C++ reference solution generator,,Solution & Testcase Generation,"Generate the canonical g++ solution. This is the source of truth for expected outputs.
+
+h3. Acceptance criteria
+* Compiles clean with the production flags
+* Reads stdin and writes stdout only
+* Meets the target complexity from strategy detection
+
+Map reference: ROW 2 / Box 3",Highest,8,Solution & Testcase Generation,row2-generation,gen
+Story,Java reference solution generator,,Solution & Testcase Generation,"Same problem, javac-compatible, matching the C++ output byte for byte.
+
+h3. Acceptance criteria
+* Compiles clean
+* Produces identical output to the C++ reference on all 10 cases
+* Uses buffered IO so it survives the 2.0s limit at N=10^5
+
+Map reference: ROW 2 / Box 3",High,5,Solution & Testcase Generation,row2-generation,gen
+Story,Python reference solution generator,,Solution & Testcase Generation,"python3 version, with the caveat that Python may legitimately exceed 2.0s on stress cases.
+
+h3. Acceptance criteria
+* Produces identical output to the C++ reference
+* Per-language time limit multiplier applied rather than a flat 2.0s
+* Problems where no Python solution fits the limit are flagged, not silently failed
+
+Map reference: ROW 2 / Box 3",Medium,5,Solution & Testcase Generation,row2-generation,gen
+Story,Sample testcase generator (3 cases),,Solution & Testcase Generation,"Small, human-readable cases that ship in the problem statement.
+
+h3. Acceptance criteria
+* Each sample small enough to trace by hand
+* Samples embedded in the statement and the XML
+
+Map reference: ROW 2 / Box 3",High,5,Solution & Testcase Generation,row2-generation,gen
+Story,Edge testcase generator (4 cases),,Solution & Testcase Generation,"Minimum bounds, empty/single-element, maximum value, and the degenerate case for the detected pattern.
+
+h3. Acceptance criteria
+* Uses real parsed constraints, not assumed ones
+* Each edge case labelled with what it targets
+
+Map reference: ROW 2 / Box 3",Highest,8,Solution & Testcase Generation,row2-generation,gen
+Story,Stress testcase generator (3 cases),,Solution & Testcase Generation,"Cases at the upper constraint bound (N = 10^5) that separate an optimal solution from a brute-force one.
+
+h3. Acceptance criteria
+* Generated at the true upper bound
+* A deliberately naive solution is verified to time out on them
+* Large inputs stored compressed, not inline in the DB row
+
+Map reference: ROW 2 / Box 3",Highest,8,Solution & Testcase Generation,row2-generation,gen
+Story,Stdin/stdout formatter,,Solution & Testcase Generation,"Exact raw-string formatting with explicit newline handling. Most 'flaky' verification failures are really formatting bugs.
+
+h3. Acceptance criteria
+* Trailing-newline policy defined once and applied everywhere
+* CRLF normalised to LF on ingestion
+* Round-trip test proves format survives DB write and read
+
+Map reference: ROW 2 / Box 3",Highest,5,Solution & Testcase Generation,row2-generation,gen
+Story,Golden output generation from the reference solution,,Solution & Testcase Generation,"Expected outputs come from running the reference solution in the sandbox, never from the LLM claiming what the output would be.
+
+h3. Acceptance criteria
+* Outputs produced only by sandbox execution
+* Mismatch between languages blocks the problem from advancing
+
+Map reference: ROW 2 / Box 3",Highest,5,Solution & Testcase Generation,row2-generation,gen
+Epic,Isolated Execution Sandbox,Isolated Execution Sandbox,,"Architecture map reference: ROW 2 / Box 4
+Suggested window: Sprint 3
+Stories: 11  |  Points: 58",Highest,,Isolated Execution Sandbox,sbx,epic
+Story,"Docker base images for g++, javac, python3",,Isolated Execution Sandbox,"Pinned, minimal images with the compilers and nothing else.
+
+h3. Acceptance criteria
+* Versions pinned by digest, not :latest
+* Images built in CI and pushed to the registry
+* Image size and cold-start time recorded
+
+Map reference: ROW 2 / Box 4",Highest,5,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Ephemeral container lifecycle,,Isolated Execution Sandbox,"Create, run, destroy per execution. No container is ever reused across problems.
+
+h3. Acceptance criteria
+* Container removed even when the run crashes or times out
+* Orphan reaper sweeps leaked containers on a schedule
+* No writable state survives a run
+
+Map reference: ROW 2 / Box 4",Highest,8,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,"Resource limits: 128MB RAM, 2.0s timeout",,Isolated Execution Sandbox,"Enforce the caps from the map, plus CPU quota and a pid limit so a fork bomb cannot take the host down.
+
+h3. Acceptance criteria
+* Memory capped at 128MB and OOM reported distinctly from a wrong answer
+* 2.0s wall-clock timeout enforced by the runner, not by the submitted code
+* pids-limit set
+
+Map reference: ROW 2 / Box 4",Highest,5,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Network disabled and container hardening,,Isolated Execution Sandbox,"network=none, read-only rootfs, non-root user, dropped capabilities, seccomp profile.
+
+h3. Acceptance criteria
+* Generated code provably cannot reach the network
+* Runs as a non-root uid with no capabilities
+* Hardening flags asserted by a test, so a regression fails CI
+
+Map reference: ROW 2 / Box 4",Highest,8,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Compilation runner with error capture,,Isolated Execution Sandbox,"Run g++ / javac / python3 and surface compiler errors as structured, readable output.
+
+h3. Acceptance criteria
+* Compile errors distinguished from runtime errors in the result model
+* Compilation itself is time-limited
+* stderr captured and truncated to a sane cap
+
+Map reference: ROW 2 / Box 4",High,5,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,"I/O test execution: pipe stdin, capture stdout",,Isolated Execution Sandbox,"Feed each testcase to stdin and capture stdout, stderr, exit code and wall time.
+
+h3. Acceptance criteria
+* Per-case runtime recorded
+* Large outputs truncated with an explicit marker
+* Non-zero exit reported as runtime error, not wrong answer
+
+Map reference: ROW 2 / Box 4",Highest,5,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Output comparison with trailing-whitespace tolerance,,Isolated Execution Sandbox,"Compare actual to expected. Trailing whitespace and final newline must not cause a false failure.
+
+h3. Acceptance criteria
+* Trailing whitespace per line and at EOF ignored
+* Internal whitespace still significant
+* Diff of first mismatching line stored for the inspector UI
+
+Map reference: ROW 2 / Box 4",High,3,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,10/10 pass gate,,Isolated Execution Sandbox,"The decision diamond. Only a full pass advances the problem to staging.
+
+h3. Acceptance criteria
+* 9/10 does not advance under any code path
+* Per-case results persisted, not just the verdict
+
+Map reference: ROW 2 / Box 4",Highest,3,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Fail path: flaky/timeout classification and quarantine,,Isolated Execution Sandbox,"Distinguish a genuinely wrong solution from a flaky or timing-out one, log stderr, and quarantine rather than discard.
+
+h3. Acceptance criteria
+* Failure reason classified: compile error / wrong answer / timeout / OOM / crash
+* One automatic retry to detect flakiness before quarantining
+* Quarantined problems visible in the review queue
+
+Map reference: ROW 2 / Box 4",High,5,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Pass path: mark verified and record max runtime,,Isolated Execution Sandbox,"Stamp 100% Pass Verified and store the slowest case runtime so the sub-2.0s claim is evidenced.
+
+h3. Acceptance criteria
+* Max runtime across all 10 cases stored
+* Verification timestamp and sandbox image digest recorded
+
+Map reference: ROW 2 / Box 4",High,3,Isolated Execution Sandbox,row2-sandbox,sbx
+Story,Worker pool and concurrency control,,Isolated Execution Sandbox,"Verification is the slowest stage. Parallelise it with a bounded pool so it does not starve the host.
+
+h3. Acceptance criteria
+* Max concurrent containers configurable
+* Queue depth and wait time observable
+* Backpressure applied instead of unbounded spawning
+
+Map reference: ROW 2 / Box 4",Medium,8,Isolated Execution Sandbox,row2-sandbox,sbx
+Epic,Taxonomy & Moodle XML,Taxonomy & Moodle XML,,"Architecture map reference: ROW 3 / Box 5
+Suggested window: Sprint 4
+Stories: 8  |  Points: 46",Highest,,Taxonomy & Moodle XML,xml,epic
+Story,Taxonomy classifier to Moodle category path,,Taxonomy & Moodle XML,"Emit the category path in Moodle's own format, e.g. $course$/top/DSA/Graphs/BFS.
+
+h3. Acceptance criteria
+* Path validated against an allow-list of known categories
+* Unknown topics routed to an Unsorted category rather than inventing a path
+* Reuses the strategy label from Row 2
+
+Map reference: ROW 3 / Box 5",High,5,Taxonomy & Moodle XML,row3-xml,xml
+Story,Automatic difficulty tagging,,Taxonomy & Moodle XML,"Tag Easy/Medium/Hard with a confidence score, seeded where possible from the source platform's own rating.
+
+h3. Acceptance criteria
+* Source rating used when available, model inference only as fallback
+* Confidence surfaced in the faculty review UI
+* Faculty override persists and is not overwritten on re-run
+
+Map reference: ROW 3 / Box 5",Medium,5,Taxonomy & Moodle XML,row3-xml,xml
+Story,Moodle XML builder,,Taxonomy & Moodle XML,"Construct the question XML in Moodle's import format.
+
+h3. Acceptance criteria
+* Produces one well-formed question element per problem
+* Category element emitted correctly
+* Builder unit-tested against a known-good reference file
+
+Map reference: ROW 3 / Box 5",Highest,8,Taxonomy & Moodle XML,row3-xml,xml
+Story,CDATA escaping for HTML bodies,,Taxonomy & Moodle XML,"Statements contain HTML and characters like < and & that will corrupt the import if mishandled.
+
+h3. Acceptance criteria
+* HTML wrapped in CDATA correctly
+* The ]]> sequence inside content handled without breaking the document
+* Test covers statements containing <, >, &, and unicode maths symbols
+
+Map reference: ROW 3 / Box 5",Highest,5,Taxonomy & Moodle XML,row3-xml,xml
+Story,Embed rubric and sample code in the XML,,Taxonomy & Moodle XML,"Attach the grading rubric and the sample solution so faculty see them inside Moodle.
+
+h3. Acceptance criteria
+* Rubric rendered readably in the Moodle preview
+* Sample code kept in a formatted block with whitespace preserved
+
+Map reference: ROW 3 / Box 5",High,5,Taxonomy & Moodle XML,row3-xml,xml
+Story,Embed the 10 verified testcases into the XML,,Taxonomy & Moodle XML,"Carry the verified testcases through into the question definition.
+
+h3. Acceptance criteria
+* All 10 cases present with correct expected outputs
+* Sample cases marked visible, the rest hidden
+* No case content lost or re-escaped in transit
+
+Map reference: ROW 3 / Box 5",Highest,5,Taxonomy & Moodle XML,row3-xml,xml
+Story,XML schema validation before export,,Taxonomy & Moodle XML,"Validate generated XML before anyone tries to import it.
+
+h3. Acceptance criteria
+* Invalid XML blocks export with a specific error
+* Validation runs in CI against a corpus of generated files
+
+Map reference: ROW 3 / Box 5",High,5,Taxonomy & Moodle XML,row3-xml,xml
+Story,Round-trip import test against a scratch Moodle instance,,Taxonomy & Moodle XML,"The only real proof the XML is correct is Moodle accepting it. Automate that check.
+
+h3. Acceptance criteria
+* Disposable Moodle instance available to CI or a nightly job
+* Import verified to produce the expected question count and categories
+* Failure surfaces the Moodle-side error message
+
+Map reference: ROW 3 / Box 5",High,8,Taxonomy & Moodle XML,row3-xml,xml
+Epic,Staging & Faculty Review UI,Staging & Faculty Review UI,,"Architecture map reference: ROW 3 / Box 6
+Suggested window: Sprint 4-5
+Stories: 9  |  Points: 50",Highest,,Staging & Faculty Review UI,rev,epic
+Story,StagedQuestion DB schema,,Staging & Faculty Review UI,"Staging table holding the problem, its 10 verified testcases and a status of PENDING / APPROVED / REJECTED.
+
+h3. Acceptance criteria
+* Status transitions constrained; no arbitrary jumps
+* Every transition writes an audit row with actor and timestamp
+* Indexed for the review queue's default filters
+
+Map reference: ROW 3 / Box 6",Highest,5,Staging & Faculty Review UI,row3-review,rev
+Story,Faculty authentication and role-based access,,Staging & Faculty Review UI,"Only faculty approve. Students and scrapers submit but never promote.
+
+h3. Acceptance criteria
+* Roles: student, faculty, admin
+* Approve/promote endpoints reject non-faculty at the API layer, not only in the UI
+* Sessions expire and are revocable
+
+Map reference: ROW 3 / Box 6",Highest,8,Staging & Faculty Review UI,row3-review,rev
+Story,Review queue list with filters,,Staging & Faculty Review UI,"Paginated PENDING list filterable by topic, difficulty, source and verification date.
+
+h3. Acceptance criteria
+* Filters combine and are shareable via URL
+* Handles thousands of rows without a full-table scan
+* Shows verification status and similarity score per row
+
+Map reference: ROW 3 / Box 6",High,5,Staging & Faculty Review UI,row3-review,rev
+Story,Checkbox batch selection,,Staging & Faculty Review UI,"Select many questions and act on them together, as shown in the map.
+
+h3. Acceptance criteria
+* Select-all respects the active filter
+* Selection count shown before the action is confirmed
+* Partial failure in a batch reports per-item results
+
+Map reference: ROW 3 / Box 6",High,5,Staging & Faculty Review UI,row3-review,rev
+Story,Diff and testcase inspector,,Staging & Faculty Review UI,"Show raw ingested text against the formalized statement, and every testcase with stdin, expected, actual and runtime.
+
+h3. Acceptance criteria
+* Side-by-side diff with changes highlighted
+* Per-case runtime and pass/fail visible
+* Large inputs collapsed with an expand control
+
+Map reference: ROW 3 / Box 6",Highest,8,Staging & Faculty Review UI,row3-review,rev
+Story,Inline edit with mandatory re-verification,,Staging & Faculty Review UI,"Faculty edits to a statement or testcase must re-run the sandbox before approval is possible.
+
+h3. Acceptance criteria
+* Any edit resets status to PENDING
+* Approve disabled until re-verification returns 10/10
+* Edit history retained
+
+Map reference: ROW 3 / Box 6",Highest,5,Staging & Faculty Review UI,row3-review,rev
+Story,One-click approve and promote to live,,Staging & Faculty Review UI,"The promotion action from the map: staged row becomes a live row atomically.
+
+h3. Acceptance criteria
+* Promotion is transactional; a partial promote is impossible
+* Only 10/10-verified questions can be promoted
+* Promotion recorded with approving faculty and timestamp
+
+Map reference: ROW 3 / Box 6",Highest,8,Staging & Faculty Review UI,row3-review,rev
+Story,Reject with reason and audit trail,,Staging & Faculty Review UI,"Rejection needs a reason so the generation prompts can be improved from real feedback.
+
+h3. Acceptance criteria
+* Reason required from a controlled list plus free text
+* Rejected items queryable for prompt-improvement analysis
+
+Map reference: ROW 3 / Box 6",Medium,3,Staging & Faculty Review UI,row3-review,rev
+Story,Export XML action from the review UI,,Staging & Faculty Review UI,"The 'Export XML' edge on the map: download a Moodle XML file for the current selection.
+
+h3. Acceptance criteria
+* Exports respect the current selection or filter
+* Filename encodes category and date
+* Export event logged
+
+Map reference: ROW 3 / Box 6",High,3,Staging & Faculty Review UI,row3-review,rev
+Epic,CI/CD Pipeline,CI/CD Pipeline,,"Architecture map reference: ROW 3 / Box 7
+Suggested window: Sprint 0-1
+Stories: 10  |  Points: 47",Highest,,CI/CD Pipeline,ci,epic
+Story,GitHub Actions: lint and typecheck on every PR,,CI/CD Pipeline,"The 'Lint & Typecheck (tsc)' node. First workflow to land, because everything else depends on the repo being trustworthy.
+
+h3. Acceptance criteria
+* eslint and tsc --noEmit run on every pull request
+* Job fails the PR on any error
+* Runs in under a few minutes with dependency caching
+
+Map reference: ROW 3 / Box 7",Highest,3,CI/CD Pipeline,cicd,ci
+Story,GitHub Actions: unit tests with a coverage gate,,CI/CD Pipeline,"Unit test job with a coverage floor that ratchets upward rather than being set aspirationally high on day one.
+
+h3. Acceptance criteria
+* Test job runs on PR and on main
+* Coverage reported as a PR comment
+* Coverage floor enforced and documented
+
+Map reference: ROW 3 / Box 7",High,5,CI/CD Pipeline,cicd,ci
+Story,GitHub Actions: build and push Docker images,,CI/CD Pipeline,"Build the sandbox and application images and push to the registry on merge.
+
+h3. Acceptance criteria
+* Images tagged with the commit SHA
+* Build cached between runs
+* Only main and tags push; PRs build without pushing
+
+Map reference: ROW 3 / Box 7",High,5,CI/CD Pipeline,cicd,ci
+Story,Playwright E2E: login flow,,CI/CD Pipeline,"The 'Tests Login' node. Covers faculty auth and role enforcement end to end.
+
+h3. Acceptance criteria
+* Happy path and wrong-credentials path covered
+* Student account verified as unable to reach approve actions
+* Runs against a seeded ephemeral database
+
+Map reference: ROW 3 / Box 7",High,5,CI/CD Pipeline,cicd,ci
+Story,Playwright E2E: faculty curation UI flow,,CI/CD Pipeline,"The 'UI' node: filter the queue, batch select, open the inspector, approve, confirm the item is live.
+
+h3. Acceptance criteria
+* Full approve-to-live journey covered in one spec
+* Test data seeded and torn down per run
+* No reliance on hardcoded waits
+
+Map reference: ROW 3 / Box 7",High,8,CI/CD Pipeline,cicd,ci
+Story,Playwright E2E: XML export and validation,,CI/CD Pipeline,"The 'XML' node: export from the UI, then assert the file is well-formed and schema-valid.
+
+h3. Acceptance criteria
+* Exported file downloaded and parsed in the test
+* Schema validation asserted
+* Testcase count in the export verified
+
+Map reference: ROW 3 / Box 7",High,5,CI/CD Pipeline,cicd,ci
+Story,Playwright artifacts on failure,,CI/CD Pipeline,"Traces, screenshots and videos uploaded on failure so a red CI run is debuggable without a local repro.
+
+h3. Acceptance criteria
+* Artifacts uploaded only on failure to control storage
+* Retention period configured
+* Trace viewer link surfaced in the job summary
+
+Map reference: ROW 3 / Box 7",Medium,3,CI/CD Pipeline,cicd,ci
+Story,Branch protection and required checks,,CI/CD Pipeline,"Protect main: required status checks, review approval, no direct pushes, no force pushes.
+
+h3. Acceptance criteria
+* Lint, typecheck, unit and E2E all required before merge
+* At least one approving review required
+* Settings captured in the repo docs so they can be restored
+
+Map reference: ROW 3 / Box 7",Highest,2,CI/CD Pipeline,cicd,ci
+Story,Staging and production deploy workflows,,CI/CD Pipeline,"Auto-deploy to staging on merge; deploy to the dedicated college server on a version tag.
+
+h3. Acceptance criteria
+* Staging deploy triggered on merge to the integration branch
+* Production deploy gated behind a manual environment approval
+* Rollback procedure written and tested at least once
+
+Map reference: ROW 3 / Box 7",High,8,CI/CD Pipeline,cicd,ci
+Story,Secrets management via GitHub Environments,,CI/CD Pipeline,"LLM API keys, DB credentials and registry tokens held as environment secrets with restricted access.
+
+h3. Acceptance criteria
+* No secret present in the repository history
+* Secret scanning and push protection enabled
+* Production secrets scoped to the production environment only
+* Key rotation procedure documented
+
+Map reference: ROW 3 / Box 7",Highest,3,CI/CD Pipeline,cicd,ci
+Epic,Agile Tracker Portal (Dashboard),Agile Tracker Portal (Dashboard),,"Architecture map reference: ROW 3 / Box 7
+Suggested window: Sprint 1-2
+Stories: 12  |  Points: 68",Highest,,Agile Tracker Portal (Dashboard),trk,epic
+Story,Decide the system of record: GitHub Projects vs Jira,,Agile Tracker Portal (Dashboard),"One tool owns the truth; the portal only reads from it. Deciding this first prevents building two half-synced backlogs.
+
+h3. Acceptance criteria
+* Decision recorded as an ADR with the reasoning
+* Field mapping agreed: epic, story points, sprint, status
+* Team agrees on a single place to file work
+
+Map reference: ROW 3 / Box 7",Highest,2,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Import this backlog into the chosen tool,,Agile Tracker Portal (Dashboard),"Load the epics and stories, set up the board columns, and create the milestones.
+
+h3. Acceptance criteria
+* All epics and stories present with labels and estimates
+* Board columns match the agreed workflow states
+* Milestones created and dated
+
+Map reference: ROW 3 / Box 7",Highest,3,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Portal scaffold and authentication,,Agile Tracker Portal (Dashboard),"Next.js + TypeScript app, styled, deployed, with faculty/admin login. The shell that hosts every widget below.
+
+h3. Acceptance criteria
+* Deployed and reachable at a stable URL
+* Shares the auth provider with the curation UI rather than a second login
+* Responsive down to tablet width
+
+Map reference: ROW 3 / Box 7",Highest,5,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,GitHub webhook receiver,,Agile Tracker Portal (Dashboard),"Receive workflow_run, pull_request, issues and project events and persist them, so the dashboard reads a local cache instead of hammering the API.
+
+h3. Acceptance criteria
+* Webhook signature verified before processing
+* Events persisted idempotently by delivery id
+* Backfill job for events missed during downtime
+
+Map reference: ROW 3 / Box 7",High,8,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,CI status widget,,Agile Tracker Portal (Dashboard),"Latest run per workflow with pass/fail, duration and a link through to the run.
+
+h3. Acceptance criteria
+* Shows current status of lint, typecheck, unit and E2E
+* Colour plus icon, so status is not conveyed by colour alone
+* Stale data indicated when the last sync is old
+
+Map reference: ROW 3 / Box 7",High,5,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,CI health trend chart,,Agile Tracker Portal (Dashboard),"Pass rate and mean duration over the last 30 days. Makes a slowly rotting test suite visible before it is ignored.
+
+h3. Acceptance criteria
+* Pass rate and duration plotted over time
+* Flaky tests ranked by failure frequency
+* Filterable by workflow
+
+Map reference: ROW 3 / Box 7",Medium,5,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Milestone checkbox board,,Agile Tracker Portal (Dashboard),"The 'Milestone checkboxes' node from the map: each pipeline stage as a milestone with its stories as checkable items.
+
+h3. Acceptance criteria
+* Milestones mirror the eight boxes of the architecture map
+* Completion percentage per milestone
+* Checking an item updates the source tool, not just the portal
+
+Map reference: ROW 3 / Box 7",Highest,8,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Sprint countdown widget,,Agile Tracker Portal (Dashboard),"The 'Tuesday Countdown' node: days and hours until the next review, with the scope still open.
+
+h3. Acceptance criteria
+* Target day configurable rather than hardcoded
+* Shows open vs closed item counts for the current sprint
+* Highlights items at risk of missing the date
+
+Map reference: ROW 3 / Box 7",Medium,3,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Burndown and velocity charts,,Agile Tracker Portal (Dashboard),"Remaining story points across the sprint against the ideal line, plus completed points per past sprint.
+
+h3. Acceptance criteria
+* Burndown updates from the source tool daily
+* Velocity shown across at least the last three sprints
+* Scope added mid-sprint visibly distinguished
+
+Map reference: ROW 3 / Box 7",Medium,8,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Pipeline health panel,,Agile Tracker Portal (Dashboard),"Ties the tracker back to the product: counts at each stage (ingested, deduped, generated, verified, staged, live) and the current dedup and verification pass rates.
+
+h3. Acceptance criteria
+* Live counts per pipeline stage
+* Verification pass rate and dedup rate over the last 7 days
+* Quarantined and dead-letter counts surfaced as alerts
+
+Map reference: ROW 3 / Box 7",High,8,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Jira REST sync (only if Jira is chosen),,Agile Tracker Portal (Dashboard),"Two-way or read-only sync between Jira issues and the portal cache. Skip entirely if GitHub Projects wins the decision above.
+
+h3. Acceptance criteria
+* Issues, status, points and sprint pulled on a schedule
+* API token stored as a secret
+* Sync failures alert rather than silently serving stale data
+
+Map reference: ROW 3 / Box 7",Medium,8,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Story,Read-only stakeholder status page,,Agile Tracker Portal (Dashboard),"A link for the department head showing milestone progress and question counts, with no internal detail and no login.
+
+h3. Acceptance criteria
+* No authentication required and no sensitive data exposed
+* Shows milestone progress and live question count
+* Cached so it cannot load the primary database
+
+Map reference: ROW 3 / Box 7",Low,5,Agile Tracker Portal (Dashboard),agile-tracker,trk
+Epic,Live Production & Delivery,Live Production & Delivery,,"Architecture map reference: ROW 3 / Box 8
+Suggested window: Sprint 5-6
+Stories: 6  |  Points: 36",Highest,,Live Production & Delivery,live,epic
+Story,Provision the dedicated college production server,,Live Production & Delivery,"Stand up the Live Production DB on the college's own hardware, with backups and restore tested.
+
+h3. Acceptance criteria
+* Automated backups on a defined schedule
+* A restore actually performed and timed at least once
+* Access limited to named administrators
+
+Map reference: ROW 3 / Box 8",Highest,8,Live Production & Delivery,row3-live,live
+Story,Staged-to-live promotion job,,Live Production & Delivery,"Move approved questions into the live database atomically, with no partial state visible to students.
+
+h3. Acceptance criteria
+* Transactional promotion
+* Idempotent: re-running promotes nothing twice
+* Promotion audit log retained
+
+Map reference: ROW 3 / Box 8",Highest,5,Live Production & Delivery,row3-live,live
+Story,Moodle XML quiz file generation for direct LMS import,,Live Production & Delivery,"The final artefact: a quiz file faculty import straight into Moodle.
+
+h3. Acceptance criteria
+* Generated per category and per difficulty
+* Verified by importing into a real Moodle instance before release
+* Filename and version scheme documented
+
+Map reference: ROW 3 / Box 8",Highest,5,Live Production & Delivery,row3-live,live
+Story,"Load test for 5,000+ concurrent students",,Live Production & Delivery,"The map claims 5,000+ placement students. Prove the server holds before placement season, not during it.
+
+h3. Acceptance criteria
+* Test at 1.5x expected peak concurrency
+* Latency and error rate measured at the p95 and p99
+* Bottleneck identified and either fixed or documented with a mitigation
+
+Map reference: ROW 3 / Box 8",High,8,Live Production & Delivery,row3-live,live
+Story,Production monitoring and alerting,,Live Production & Delivery,"Uptime, error rate, DB connections and disk. Alerts reach a human who can act.
+
+h3. Acceptance criteria
+* Alerts routed to an on-call contact
+* Dashboard covers app, DB and sandbox workers
+* Alert thresholds tuned to avoid routine noise
+
+Map reference: ROW 3 / Box 8",High,5,Live Production & Delivery,row3-live,live
+Story,Zero-broken-testcase verification report,,Live Production & Delivery,"The headline guarantee of the whole system. Produce a report proving every live question passes all 10 cases.
+
+h3. Acceptance criteria
+* Report regenerated on a schedule against the live corpus
+* Any regression raises an alert and flags the question
+* Report exportable for the department
+
+Map reference: ROW 3 / Box 8",High,5,Live Production & Delivery,row3-live,live
+Epic,"Cross-cutting: Observability, Security, Docs","Cross-cutting: Observability, Security, Docs",,"Architecture map reference: All rows
+Suggested window: Ongoing
+Stories: 5  |  Points: 28",Highest,,"Cross-cutting: Observability, Security, Docs",ops,epic
+Story,Structured logging with a correlation id,,"Cross-cutting: Observability, Security, Docs","One id follows a question from ingestion through to live so a failure can be traced across every stage.
+
+h3. Acceptance criteria
+* Correlation id propagated through all services
+* Logs structured and queryable
+* Log level configurable per environment
+
+Map reference: All rows",High,5,"Cross-cutting: Observability, Security, Docs",cross-cutting,ops
+Story,LLM cost tracking and budget alerts,,"Cross-cutting: Observability, Security, Docs","Formalization, strategy detection and code generation all cost tokens per problem. Track spend per stage before the bill surprises anyone.
+
+h3. Acceptance criteria
+* Cost per problem and per stage recorded
+* Monthly budget alert threshold configured
+* Cost visible on the tracker dashboard
+
+Map reference: All rows",Medium,5,"Cross-cutting: Observability, Security, Docs",cross-cutting,ops
+Story,Sandbox escape and security review,,"Cross-cutting: Observability, Security, Docs","Deliberately attempt to break out of the container: network access, filesystem writes, resource exhaustion, host access.
+
+h3. Acceptance criteria
+* Documented attempt at each escape class
+* Findings fixed or accepted with written justification
+* Review repeated whenever the sandbox image changes
+
+Map reference: All rows",Highest,8,"Cross-cutting: Observability, Security, Docs",cross-cutting,ops
+Story,Data retention and privacy policy for audio and student data,,"Cross-cutting: Observability, Security, Docs","Audio transcripts and student submissions are personal data. Decide what is kept, for how long, and who can see it.
+
+h3. Acceptance criteria
+* Retention periods defined per data type
+* Deletion job implemented and scheduled
+* Policy reviewed by whoever owns compliance at the college
+
+Map reference: All rows",Medium,5,"Cross-cutting: Observability, Security, Docs",cross-cutting,ops
+Story,Architecture Decision Records and runbook,,"Cross-cutting: Observability, Security, Docs","Capture the load-bearing decisions (0.85 threshold, 2.0s limit, 128MB cap, Jira vs GitHub) and how to operate the system.
+
+h3. Acceptance criteria
+* One ADR per major decision with context and consequences
+* Runbook covers deploy, rollback, and the top failure modes
+* A new team member can run the system from the docs alone
+
+Map reference: All rows",Medium,5,"Cross-cutting: Observability, Security, Docs",cross-cutting,ops

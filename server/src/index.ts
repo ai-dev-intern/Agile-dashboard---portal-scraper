@@ -1,6 +1,11 @@
+// Must be first: populates process.env before any module that reads it is
+// evaluated. ESM hoists imports, so a dotenv.config() call further down runs
+// after ./db.js has already constructed PrismaClient.
+import { PORT, ALLOWED_ORIGINS, API_KEY } from './env.js';
+
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
+import { asyncRoute, errorHandler, notFound, requireApiKey } from './middleware.js';
 import { issuesRouter } from './routes/issues.js';
 import { membersRouter } from './routes/members.js';
 import { modulesRouter } from './routes/modules.js';
@@ -9,19 +14,22 @@ import { stagingRouter } from './routes/staging.js';
 import { aiRouter } from './routes/ai.js';
 import { prisma } from './db.js';
 
-dotenv.config();
-
 const app = express();
-const PORT = process.env.PORT || 3001;
 
-// CORS setup (Allows Vercel frontend and local development)
+// Only the configured frontend origins may call the API. Set ALLOWED_ORIGINS to
+// a comma-separated list to add deploy targets; requests with no Origin header
+// (curl, server-to-server) are allowed through and gated by the API key instead.
 app.use(cors({
-  origin: '*',
+  origin(origin, callback) {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    return callback(new Error(`Origin ${origin} is not allowed by CORS.`));
+  },
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key']
 }));
 
 app.use(express.json());
+app.use(requireApiKey);
 
 // Root route
 app.get('/', (_req, res) => {
@@ -55,23 +63,21 @@ app.get('/', (_req, res) => {
 });
 
 // Healthcheck route
-app.get('/api/health', async (_req, res) => {
-  try {
-    const issuesCount = await prisma.issue.count();
-    const membersCount = await prisma.member.count();
-    res.json({
-      status: 'healthy',
-      serverTime: new Date().toISOString(),
-      database: 'connected',
-      stats: {
-        totalIssues: issuesCount,
-        totalMembers: membersCount
-      }
-    });
-  } catch (error: any) {
-    res.status(500).json({ status: 'unhealthy', error: error.message });
-  }
-});
+app.get('/api/health', asyncRoute(async (_req, res) => {
+  const [issuesCount, membersCount] = await Promise.all([
+    prisma.issue.count(),
+    prisma.member.count()
+  ]);
+  res.json({
+    status: 'healthy',
+    serverTime: new Date().toISOString(),
+    database: 'connected',
+    stats: {
+      totalIssues: issuesCount,
+      totalMembers: membersCount
+    }
+  });
+}));
 
 // API Routes
 app.use('/api/issues', issuesRouter);
@@ -81,8 +87,16 @@ app.use('/api/cycles', cyclesRouter);
 app.use('/api/staging', stagingRouter);
 app.use('/api/ai', aiRouter);
 
+// Unmatched routes and the global error handler must be registered last.
+app.use(notFound);
+app.use(errorHandler);
+
 // Start server
 app.listen(PORT, () => {
   console.log(`🚀 IntelX Platform Backend Server running on http://localhost:${PORT}`);
   console.log(`📡 Healthcheck available at: http://localhost:${PORT}/api/health`);
+  console.log(`🔒 CORS allowlist: ${ALLOWED_ORIGINS.join(', ')}`);
+  console.log(API_KEY
+    ? '🔑 API key required on mutating requests.'
+    : '⚠️  No API_KEY set — mutating routes are unauthenticated (local dev only).');
 });

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { X, Repeat, Plus } from 'lucide-react';
 import { PlaneCycle } from '../data/planeData';
 
@@ -8,6 +9,7 @@ interface AddCycleModalProps {
 }
 
 export default function AddCycleModal({ onClose, onAddCycle }: AddCycleModalProps) {
+  const modalRef = useModalA11y<HTMLDivElement>(onClose);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -31,7 +33,7 @@ export default function AddCycleModal({ onClose, onAddCycle }: AddCycleModalProp
 
   return (
     <div className="plane-modal-overlay" onClick={onClose}>
-      <div className="plane-modal" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
+      <div ref={modalRef} className="plane-modal" style={{ maxWidth: '480px' }} role="dialog" aria-modal="true" tabIndex={-1} onClick={e => e.stopPropagation()}>
         <div className="plane-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Repeat size={16} color="var(--plane-accent-blue)" />
@@ -39,7 +41,7 @@ export default function AddCycleModal({ onClose, onAddCycle }: AddCycleModalProp
               Create Sprint / Cycle
             </span>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
+          <button type="button" aria-label="Close dialog" onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>

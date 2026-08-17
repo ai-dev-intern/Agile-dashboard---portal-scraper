@@ -9,6 +9,16 @@ export default function PlaneCICDView() {
         <p style={{ fontSize: '12px', color: 'var(--plane-text-muted)' }}>GitHub Actions pipelines enforcing type checks, production builds, and Playwright test suites</p>
       </div>
 
+      {/* This view is not connected to the GitHub Actions API — every status and
+          timing below is illustrative. Say so, rather than implying live green. */}
+      <div className="cicd-mock-notice" role="note">
+        <Terminal size={13} />
+        <span>
+          <strong>Sample data.</strong> This view is not yet connected to the GitHub Actions API —
+          the statuses and timings below are illustrative, not live workflow results.
+        </span>
+      </div>
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {/* Workflow 1 */}
         <div className="plane-box">

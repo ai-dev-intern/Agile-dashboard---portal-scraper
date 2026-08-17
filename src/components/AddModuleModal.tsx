@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { X, Box, Plus } from 'lucide-react';
 import { PlaneModule, PlaneMember } from '../data/planeData';
 
@@ -9,6 +10,7 @@ interface AddModuleModalProps {
 }
 
 export default function AddModuleModal({ members, onClose, onAddModule }: AddModuleModalProps) {
+  const modalRef = useModalA11y<HTMLDivElement>(onClose);
   const [name, setName] = useState('');
   const [layer, setLayer] = useState('Layer 1: Ingestion');
   const [description, setDescription] = useState('');
@@ -30,7 +32,7 @@ export default function AddModuleModal({ members, onClose, onAddModule }: AddMod
 
   return (
     <div className="plane-modal-overlay" onClick={onClose}>
-      <div className="plane-modal" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
+      <div ref={modalRef} className="plane-modal" style={{ maxWidth: '480px' }} role="dialog" aria-modal="true" tabIndex={-1} onClick={e => e.stopPropagation()}>
         <div className="plane-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Box size={16} color="var(--plane-accent-blue)" />
@@ -38,7 +40,7 @@ export default function AddModuleModal({ members, onClose, onAddModule }: AddMod
               Create Architecture Module
             </span>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
+          <button type="button" aria-label="Close dialog" onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--plane-text-muted)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
